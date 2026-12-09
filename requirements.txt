@@ -8,3 +8,9 @@ passlib[bcrypt]
 python-multipart
 python-dotenv
 redis
+slowapi
+pwdlib[argon2]
+PyJWT
+email-validator
+httpx
+aiosmtplib

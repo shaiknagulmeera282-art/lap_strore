@@ -1,20 +1,22 @@
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Security
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from pwdlib import PasswordHash
-from app.auth import create_access_token
+from pydantic import BaseModel, EmailStr
 
 from app.database import SessionLocal
 from app.user_models import User
 from app.user_schemas import UserCreate, UserResponse
+from app.auth import create_access_token, verify_access_token
+from app.rate_limiter import limiter
 
-from fastapi import Security
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from app.auth import verify_access_token
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
 password_hash = PasswordHash.recommended()
+
+bearer_scheme = HTTPBearer()
 
 
 def get_db():
@@ -25,8 +27,16 @@ def get_db():
         db.close()
 
 
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+
+# USER REGISTRATION
 @router.post("/register", response_model=UserResponse, status_code=201)
+@limiter.limit("3/minute")
 def register_user(
+    request: Request,
     user_data: UserCreate,
     db: Session = Depends(get_db)
 ):
@@ -54,17 +64,11 @@ def register_user(
     return user
 
 
-from pydantic import BaseModel, EmailStr
-
-
-class UserLogin(BaseModel):
-    email: EmailStr
-    password: str
-
-
-
+# USER LOGIN
 @router.post("/login")
+@limiter.limit("5/minute")
 def login_user(
+    request: Request,
     login_data: UserLogin,
     db: Session = Depends(get_db)
 ):
@@ -88,9 +92,7 @@ def login_user(
     }
 
 
-bearer_scheme = HTTPBearer()
-
-
+# GET LOGGED-IN USER
 @router.get("/me")
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Security(bearer_scheme),
@@ -98,10 +100,15 @@ def get_current_user(
 ):
     user_id = verify_access_token(credentials.credentials)
 
-    user = db.query(User).filter(User.id == user_id).first()
+    user = db.query(User).filter(
+        User.id == user_id
+    ).first()
 
     if user is None:
-        raise HTTPException(status_code=401, detail="User not found")
+        raise HTTPException(
+            status_code=401,
+            detail="User not found"
+        )
 
     return {
         "id": user.id,
