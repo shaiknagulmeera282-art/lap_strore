@@ -1,4 +1,8 @@
-﻿from app.webhooks.order_webhook import router as webhook_router
+﻿from slowapi.errors import RateLimitExceeded
+from slowapi import _rate_limit_exceeded_handler
+from app.rate_limiter import limiter
+
+from app.webhooks.order_webhook import router as webhook_router
 from app.webhooks.sender import send_webhook
 import redis.asyncio as redis
 
@@ -81,6 +85,14 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+# Configure Rate Limiting
+app.include_router(users_router)
+app.state.limiter = limiter
+
+app.add_exception_handler(
+    RateLimitExceeded,
+    _rate_limit_exceeded_handler
+)
 
 
 BASE_DIR = Path(__file__).resolve().parent
